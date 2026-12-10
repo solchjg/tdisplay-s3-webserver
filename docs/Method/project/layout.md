@@ -69,7 +69,7 @@ requirements first need them, never earlier.
 The reusable components live in their own repository,
 [`solchjg/esp-idf-components`](https://github.com/solchjg/esp-idf-components),
 checked out here as the git submodule `shared/` and found by the build through
-`EXTRA_COMPONENT_DIRS` in the top-level `CMakeLists.txt` (and in each test
+`EXTRA_COMPONENT_DIRS` in the top-level `CMakeLists.txt`, which names each one this firmware uses (as does each test
 build under `tests/target/`). Its README lists every component, its Kconfig
 options and what else it needs, and shows how another project takes them: by
 IDF Component Manager git dependency pinned to a tag, or as a submodule.
