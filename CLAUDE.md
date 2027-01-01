@@ -4,13 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-ESP-IDF v6.0.2 firmware for the LilyGO T-Display-S3 (ESP32-S3), verified on the
-Embedded AI Harness testbench. The repo is cloned from the `tdisplay-s3-hello`
-base: the firmware still runs the "hello" display (two text lines, uptime
-counter). **The webserver is not yet specified** — the FSD is a stub
-(`document_status: stub`), so no webserver code should be written until `/define`
-has produced approved requirements. Leftover `hello_*` names, FSD section
-references (§5–§10) and test IDs come from the base project.
+ESP-IDF v6.0.2 webserver firmware for the LilyGO T-Display-S3 (ESP32-S3), built and
+verified on the Embedded AI Harness testbench, not yet released: a WiFi station with a
+provisioning portal, a status page and JSON API, a UDP log mirror, mDNS, HTTP OTA with
+rollback, a factory reset on the BOOT button and a task watchdog. The FSD
+(`document_status: draft`) defines it; work follows its requirements. Some test IDs come
+from the `tdisplay-s3-hello` base.
 
 ## Commands
 
@@ -26,7 +25,7 @@ idf.py -B build -DSDKCONFIG=$PWD/build/sdkconfig build
 # Lint + host tests (what ci.yml runs)
 ruff check .
 pytest tests/host -q
-pytest tests/host/test_hello_logic.py -k <name>        # single test
+pytest tests/host/test_device_logic.py -k <name>       # single test
 
 # Inspect a build against FSD constraints (skips without BUILD_OUTPUT)
 BUILD_OUTPUT=build pytest tests/host/test_build.py -v -rs
@@ -36,7 +35,7 @@ PYTHONPATH=<harness>/pytest FIRMWARE_DIR=<artefact>/coldflash pytest tests/bench
 pytest tests/bench -m journey     # JRN-01, the release-verification journey
 ```
 
-The app image must fit the 1 MB factory partition (checked in CI). Never commit
+The app image must fit a 4 MB OTA slot (FSD C-10.7, checked in CI). Never commit
 `build/` or a generated `sdkconfig`; do commit `sdkconfig.defaults`.
 
 ## Documentation planes — read before changing anything
@@ -63,9 +62,9 @@ closed-loop skills `/define` (Phase 0), `/harness` (1), `/commission` (2),
 Layered components; dependencies point one way (lower layers never include
 higher ones — use callbacks registered in `app_main` if the need seems to invert):
 
-- `components/hello_logic/` (L2) — pure C, no ESP-IDF headers. A transition
-  function `hello_step(state, event, guard) → {next, actions}`; it decides, it
-  never performs I/O.
+- `components/device_logic/` (L2) — pure C, no ESP-IDF headers. The connectivity
+  states (FSD §5.3, BOOT … WIFI_LOST), the screen lines and the transition steps
+  (`dl_*_step`); it decides and returns actions, it never performs I/O.
 - `components/lcd/` (L1) — this app's text display, composed from the L0
   parts below. Every call returns `esp_err_t`; it never retries or aborts
   (policy belongs to the logic layer). The layout (`lcd_layout.c`) is a pure core.
@@ -74,7 +73,7 @@ higher ones — use callbacks registered in `app_main` if the need seems to inve
   board's pin and panel constants; `shared/components/esp_try/` (L0) the `ESP_TRY` macro.
 - `shared/components/text/` (L0) — pure C font renderer. `font16x32.c` is generated
   by `shared/tools/bdf_to_c.py` — regenerate, never hand-edit.
-- `components/hello_log/` (L1) — serial log lines; `hello_log_format.c` is the pure core.
+- `components/web_log/` (L1) — the `web:` serial log lines; `web_log_format.c` is the pure core.
 - `main/app_main.c` — composition root: runs the tick, calls the logic, executes
   the returned action bitmask against the interfaces.
 - Reusable components (`wifi_net`, `portal`, `status_http`, `ota_rx`, `udp_log`,
@@ -98,7 +97,11 @@ Other builds sharing the components:
 - `tests/target/lcd_fault/` — shipped `main/` with `lcd` replaced by a
   fault-injection stub (variants `sdkconfig.init`, `sdkconfig.write5`); test
   artefact only, never released.
-- `commissioning/{forward-path,lcd-probe}/` — Phase 2 bring-up programs, never released.
+- `tests/target/hang/` — shipped `main/` with a test-only hang (`app` task or `http`
+  handler) for the watchdog tests; `tests/target/no_network/` — shipped `main/` that
+  never starts a station attempt (FR-5.24 rollback); test artefacts only.
+- `commissioning/{forward-path,lcd-probe,wifi-probe,button-probe}/` — Phase 2 bring-up
+  programs, never released.
 
 ## Testing
 
@@ -127,7 +130,7 @@ Other builds sharing the components:
 ## CI
 
 - `ci.yml` — ruff + host tests; builds the devcontainer and checks IDF v6.0.2.
-- `build.yml` — firmware + lcd_fault builds on push; on `v*.*.*` tags, flashes the
+- `build.yml` — the firmware and the test builds (lcd-fault, no-network, hang) on push; on `v*.*.*` tags, flashes the
   built bytes and runs the journey on the self-hosted `testbench` runner (from
   `.devcontainer/`), and releases only if that passes.
 - `commissioning.yml` — builds the commissioning programs.
